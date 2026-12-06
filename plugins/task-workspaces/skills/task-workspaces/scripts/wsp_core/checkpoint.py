@@ -24,10 +24,15 @@ import tempfile
 from . import gitutil, manifests, util
 from .errors import WspError
 
-DEFAULT_REPRODUCIBLE = [
+# What a package manager writes and `wsp deps` or a fresh install recreates. It is never
+# unique work, so a `preserve_ignored` rule cannot make it so: before 0.6.1 a nested
+# `.yarn/install-state.gz` blocked eviction, and such rules were added to get past that.
+DEPENDENCY_STATE = [
     "node_modules/", ".pnpm-store/", ".yarn/cache/", ".yarn/install-state.gz", ".yarn/unplugged/",
     # the same Yarn files of a package below the root: a pattern with an inner '/' is anchored
     "*/.yarn/cache/", "*/.yarn/install-state.gz", "*/.yarn/unplugged/",
+]
+DEFAULT_REPRODUCIBLE = DEPENDENCY_STATE + [
     "dist/", "build/", "out/", "coverage/", ".cache/", ".turbo/", ".next/", ".nuxt/", ".astro/",
     ".svelte-kit/", ".vite/", ".vitest/", ".parcel-cache/", ".wrangler/", ".vercel/", ".netlify/",
     "__pycache__/", "*.pyc", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/", ".venv/", "venv/",
@@ -69,6 +74,22 @@ def _secret_entries(profile):
 EXPAND_LIMIT = 5000
 
 
+def is_dependency_state(path):
+    return any(_match(path, p) for p in DEPENDENCY_STATE)
+
+
+def _holds_only_dependency_state(tree_path, rel):
+    """True when an ignored directory holds nothing but package-manager state (or nothing)."""
+    for base, dirs, names in os.walk(os.path.join(tree_path, rel.rstrip("/"))):
+        base_rel = os.path.relpath(base, tree_path)
+        dirs[:] = [d for d in dirs if not is_dependency_state(f"{base_rel}/{d}/")]
+        if any(os.path.islink(os.path.join(base, d)) for d in dirs):
+            return False  # os.walk does not enter a symlinked directory; the link itself is content
+        if any(not is_dependency_state(f"{base_rel}/{name}") for name in names):
+            return False
+    return True
+
+
 def _children(tree_path, rel):
     """Entries of an ignored directory (dirs with a trailing '/'); None when unreadable."""
     try:
@@ -94,7 +115,12 @@ def classify_ignored(tree_path, profile):
     def kind(path):
         if any(_match(path, p) for p in secret_patterns):
             return "secret"
+        if is_dependency_state(path):
+            return "reproducible"
         if any(_match(path, p) for p in preserve):
+            # a preserved directory that holds only dependency state has nothing to keep
+            if path.endswith("/") and _holds_only_dependency_state(tree_path, path):
+                return "reproducible"
             return "preserve"
         if any(_match(path, p) for p in reproducible):
             return "reproducible"
@@ -221,7 +247,11 @@ def _archive_ignored(tree_path, paths, dest):
         full = os.path.join(tree_path, rel.rstrip("/"))
         if os.path.isdir(full) and not os.path.islink(full):
             for base, dirs, names in os.walk(full):
+                base_rel = os.path.relpath(base, tree_path)
+                dirs[:] = [d for d in dirs if not is_dependency_state(f"{base_rel}/{d}/")]
                 for name in names:
+                    if is_dependency_state(f"{base_rel}/{name}"):
+                        continue
                     files.append(os.path.relpath(os.path.join(base, name), tree_path))
                 for name in dirs:
                     if os.path.islink(os.path.join(base, name)):

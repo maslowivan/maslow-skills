@@ -827,7 +827,8 @@ def _evict_tree(ctx, tree, holder, accept_unclassified, reason, op):
         state = checkpoint.unique_state(tree["path"], profile, default_ref)
         if state["ignored"]["unclassified"] and not accept_unclassified:
             raise WspError("UNCLASSIFIED_IGNORED", "ignored files of unknown kind would be lost; classify them in "
-                           "the profile (preserve_ignored / reproducible_ignored) or pass --accept-unclassified",
+                           "the profile: reproducible_ignored for anything a build or install recreates, "
+                           "preserve_ignored only for files that exist nowhere else; or pass --accept-unclassified",
                            repo=tree["repo"], files=state["ignored"]["unclassified"][:100])
         free_before = disk.free_bytes(ctx.root)
         res = checkpoint.create(ctx.cfg, ctx.reg, tree, profile, default_ref, reason, state=state)

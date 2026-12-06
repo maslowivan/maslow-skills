@@ -232,6 +232,23 @@ class CheckpointTests(Sandbox):
         self.wsp("evict", "--task", "dirs", "--holder", "cli:test")
         self.assertFalse(os.path.exists(path))
 
+    def test_preserved_directory_keeps_its_files_but_not_dependencies(self):
+        self.cfg["repos"]["app"]["profile"]["preserve_ignored"].append("keep/")
+        self.write_config(repos=self.cfg["repos"])
+        path = self.ensure("keep")["trees"][0]["path"]
+        sh(["git", "config", "core.excludesFile", os.path.join(self.tmp, "ignore")], cwd=path)
+        self.write(os.path.join(self.tmp, "ignore"), "keep/\n")
+        self.write(os.path.join(path, "keep", "notes.md"), "keep me\n")
+        self.write(os.path.join(path, "keep", "node_modules", "m.js"), "x")
+        self.write(os.path.join(path, "keep", ".yarn", "install-state.gz"), "x")
+        evicted = self.wsp("evict", "--task", "keep", "--holder", "cli:test")
+        self.assertIsNotNone(evicted["trees"][0]["checkpoint"])
+        self.ensure("keep")
+        with open(os.path.join(path, "keep", "notes.md")) as fh:
+            self.assertEqual(fh.read(), "keep me\n")
+        self.assertFalse(os.path.exists(os.path.join(path, "keep", "node_modules")))
+        self.assertFalse(os.path.exists(os.path.join(path, "keep", ".yarn")))
+
     def test_running_process_blocks_evict(self):
         path = self.ensure("busy")["trees"][0]["path"]
         proc = subprocess.Popen(["sleep", "30"], cwd=path)
@@ -278,6 +295,26 @@ class CloseTests(Sandbox):
         self.assertFalse(os.path.exists(path))
         self.assertNotEqual(self.git(self.canon["app"], "show-ref", "--verify", "refs/heads/wsp/sq",
                                      check=False).returncode, 0)
+
+    def test_dependency_state_listed_in_preserve_ignored_is_not_unique_work(self):
+        # profiles written before 0.6.1 preserved Yarn install state to get past UNCLASSIFIED_IGNORED
+        self.cfg["repos"]["app"]["profile"]["preserve_ignored"] += [
+            "pkg/.yarn/", "pkg/.yarn/install-state.gz", "node_modules/"]
+        self.write_config(repos=self.cfg["repos"])
+        doctor = self.wsp("doctor", ok=None)
+        warning = next(c for c in doctor["checks"] if c["check"].startswith("repo app: preserve_ignored"))
+        self.assertEqual(warning["level"], "warning")
+        self.assertIn("pkg/.yarn/install-state.gz", warning["detail"])
+        self.assertNotIn("local.cfg", warning["detail"])
+        path = self.ensure("deps")["trees"][0]["path"]
+        sh(["git", "config", "core.excludesFile", os.path.join(self.tmp, "ignore")], cwd=path)
+        self.write(os.path.join(self.tmp, "ignore"), "pkg/.yarn/\n")
+        self.write(os.path.join(path, "pkg", ".yarn", "install-state.gz"), "x")
+        self.write(os.path.join(path, "pkg", ".yarn", "cache", "a.zip"), "x")
+        self.write(os.path.join(path, "node_modules", "m.js"), "x")
+        closed = self.wsp("close", "--task", "deps", "--holder", "cli:test")
+        self.assertEqual(closed["status"], "completed")
+        self.assertFalse(os.path.exists(path))
 
     def test_list_hides_finished_tasks_without_trees(self):
         self.ensure("done-task")

@@ -79,9 +79,14 @@ Change values with `wsp config set limits.max_trees 20`, add repositories with
 - `secrets` — never stored in checkpoints; re-created from `source`
   (`canonical` = copy from the main checkout, `command:<cmd>` = stdout of a
   command, `none` = recreate by hand). Values never appear in logs.
-- `preserve_ignored` — ignored files copied into checkpoints.
-- `reproducible_ignored` — ignored files that may be dropped (common build
-  outputs and `node_modules` are built in).
+- `preserve_ignored` — ignored files that exist nowhere else; copied into
+  checkpoints, and they keep a tree from being closed without `--discard`.
+  Package-manager state (`node_modules/`, `.pnpm-store/`, Yarn's `.yarn/cache/`,
+  `.yarn/install-state.gz`, `.yarn/unplugged/`) is never preserved, even when a
+  rule matches it; `wsp doctor` warns about such rules.
+- `reproducible_ignored` — ignored files that may be dropped, i.e. anything a
+  build or install recreates (common build outputs and `node_modules` are
+  built in).
 - Ignored files matching none of these block eviction until classified.
   An ignored directory that matches no pattern itself is judged by its
   contents, entry by entry; one matched by a pattern is taken as a whole.

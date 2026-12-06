@@ -5,7 +5,7 @@ import platform
 import shutil
 import sys
 
-from . import disk, gitutil, procs, util, workspace
+from . import checkpoint, disk, gitutil, procs, util, workspace
 
 
 def run(cfg, reg=None):
@@ -53,6 +53,10 @@ def run(cfg, reg=None):
             if not gitutil.same_remote(actual, repo["origin"]):
                 ok, detail = False, f"origin {actual} != configured {repo['origin']}"
         add(f"repo {name}", ok, detail)
+        moot = [p for p in cfg.profile(name).get("preserve_ignored") or [] if checkpoint.is_dependency_state(p)]
+        add(f"repo {name}: preserve_ignored has no dependency state", not moot,
+            f"wsp treats these as reproducible; remove them from the profile: {', '.join(moot)}" if moot else None,
+            level="warning")
 
     state = {}
     if reg is not None:

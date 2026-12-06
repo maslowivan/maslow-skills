@@ -5,6 +5,20 @@ plugin bumps `version` in both `.claude-plugin/plugin.json` and
 `.codex-plugin/plugin.json` and adds a section here; CI enforces it and tags the
 release as `task-workspaces-v<version>`.
 
+## 0.6.3 — 2026-12-07
+
+- **Fixed:** package-manager state (`node_modules/`, `.pnpm-store/`, Yarn's
+  `.yarn/cache/`, `.yarn/install-state.gz`, `.yarn/unplugged/`, also below a
+  package folder) listed in `preserve_ignored` made every tree "unique work":
+  `close` asked for `--discard` and the cleanup policy never closed a merged
+  task. Such rules were added to get past `UNCLASSIFIED_IGNORED` before 0.6.1.
+  Dependency state is now always reproducible; a preserved directory that holds
+  nothing else counts as reproducible, and a checkpoint of a preserved directory
+  leaves dependency state out.
+- **Changed:** `doctor` warns about `preserve_ignored` entries that are
+  dependency state, and the `UNCLASSIFIED_IGNORED` message explains that
+  `preserve_ignored` is only for files that exist nowhere else.
+
 ## 0.6.2 — 2026-11-25
 
 - **Fixed:** a sparse tree with an untracked file outside its cone (a tool's cache
